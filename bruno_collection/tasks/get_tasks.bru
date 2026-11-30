@@ -1,15 +1,28 @@
 meta {
   name: get_tasks.bru
   type: http
-  seq: 0
+  seq: 1
 }
 
 get {
-  url: {{base_url}}/tasks
+  url: {{base_url}}/tasks?priority=high&skip=0&limit=10&status=in_progress&search=database
   body: none
   auth: inherit
 }
 
+params:query {
+  priority: high
+  skip: 0
+  limit: 10
+  status: in_progress
+  search: database
+}
+
+assert {
+  res.status: eq 200
+}
+
 settings {
   encodeUrl: true
+  timeout: 0
 }

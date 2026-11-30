@@ -1,0 +1,20 @@
+meta {
+  name: get_tasks_by_assigne
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{base_url}}/tasks?assignee=elena.ops
+  body: none
+  auth: inherit
+}
+
+params:query {
+  assignee: elena.ops
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

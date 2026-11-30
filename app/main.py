@@ -90,12 +90,9 @@ async def get_tasks(
     # los valores de consulta opcionales se inicializan en None
     status: TaskStatus | None = None,
     priority: TaskPriority | None = None,
-
     search: Annotated[
         str | None, Query(max_length=50, description="Case-insensitive search by title")
     ] = None,
-
-
     project_id: Annotated[
         int | None,
         Query(
@@ -104,10 +101,14 @@ async def get_tasks(
             description="Filter tasks by a positive project identifier",
         ),
     ] = None,
-
+    assignee: Annotated[str | None, Query(min_length=3, max_length=30, description="Filter tasks assigned to a specific username")] = None,
     # Parámetros de paginación robustos
-    skip: Annotated[int, Query(ge=0, description="Number of tasks to skip (offset)")] = 0,
-    limit: Annotated[int, Query(ge=1, le=100, description="Maximum number of tasks to return")] = 20,
+    skip: Annotated[
+        int, Query(ge=0, description="Number of tasks to skip (offset)")
+    ] = 0,
+    limit: Annotated[
+        int, Query(ge=1, le=100, description="Maximum number of tasks to return")
+    ] = 20,
 ) -> list[dict]:
     """Retrieve all tasks."""
 
@@ -128,6 +129,9 @@ async def get_tasks(
         filtered_tasks = [
             t for t in filtered_tasks if search_lower in t["title"].lower()
         ]
+
+    if assignee:
+        filtered_tasks = [t for t in filtered_tasks if assignee in t["assignees"]]
 
     return filtered_tasks[skip : skip + limit]
 
@@ -167,3 +171,21 @@ async def get_tasks_by_project(project_id: ProjectIdPath) -> list[dict]:
         )
 
     return [task for task in TASKS if task["project_id"] == project_id]
+
+
+# Endpoint de dependencias secuenciales
+@app.get("/tasks/{task_id}/dependencies", tags=["Tasks"])
+async def get_tasks_dependencies(task_id: TaskIdPath) -> list[dict]:
+    """Retrieve dependencies from a task"""
+
+    for t in TASKS:
+        if task_id == t["id"]:
+            if t["is_start_node"] == True:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Start node tasks do not have prior dependencies",
+                )
+            else:
+              dependency_ids = t["depends_on"]
+              return [t for t in TASKS if t["id"] in dependency_ids]  
+    raise HTTPException(status_code=(status.HTTP_404_NOT_FOUND))
