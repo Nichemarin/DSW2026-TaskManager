@@ -1,6 +1,9 @@
 from typing import Annotated
 from enum import StrEnum
 from fastapi import FastAPI, HTTPException, Path, status, Query
+from datetime import datetime, timezone
+
+from app.schemas import TaskCreate, TaskPriority, TaskPublic, TaskStatus, TaskUpdate
 
 app = FastAPI(
     title="TaskFlow RESTful API",
@@ -9,21 +12,6 @@ app = FastAPI(
 )
 
 # --- DATOS INICIALES EN MEMORIA (Proyectos 1:N Tareas, y Dependencias entre Tareas) ---
-
-
-# --- ENUMERACIONES (Inglés técnico) ---
-class TaskStatus(StrEnum):
-    PENDING = "pending"
-    IN_PROGRESS = "in_progress"
-    COMPLETED = "completed"
-    BLOCKED = "blocked"
-
-
-class TaskPriority(StrEnum):
-    LOW = "low"
-    MEDIUM = "medium"
-    HIGH = "high"
-
 
 PROJECTS = [
     {"id": 1, "name": "Cloud Migration 2026", "is_active": True},
@@ -101,7 +89,14 @@ async def get_tasks(
             description="Filter tasks by a positive project identifier",
         ),
     ] = None,
-    assignee: Annotated[str | None, Query(min_length=3, max_length=30, description="Filter tasks assigned to a specific username")] = None,
+    assignee: Annotated[
+        str | None,
+        Query(
+            min_length=3,
+            max_length=30,
+            description="Filter tasks assigned to a specific username",
+        ),
+    ] = None,
     # Parámetros de paginación robustos
     skip: Annotated[
         int, Query(ge=0, description="Number of tasks to skip (offset)")
@@ -186,6 +181,44 @@ async def get_tasks_dependencies(task_id: TaskIdPath) -> list[dict]:
                     detail="Start node tasks do not have prior dependencies",
                 )
             else:
-              dependency_ids = t["depends_on"]
-              return [t for t in TASKS if t["id"] in dependency_ids]  
+                dependency_ids = t["depends_on"]
+                return [t for t in TASKS if t["id"] in dependency_ids]
     raise HTTPException(status_code=(status.HTTP_404_NOT_FOUND))
+
+
+@app.get("/tasks/{task_id}/readiness", tags=["Tasks"])
+async def can_start(task_id: TaskIdPath) -> dict:
+    """Retrieve whether a task can start"""
+
+    for t in TASKS:
+        if t["id"] == task_id:
+            tasks = await get_tasks_dependencies(task_id)
+            blocking_task_ids = []
+
+            for dependency in tasks:
+                if dependency["status"] != "completed":
+                    blocking_task_ids.append(dependency["id"])
+
+            return {
+                "task_id": task_id,
+                "title": t["title"],
+                "can_start": len(blocking_task_ids) == 0,
+                "blocking_task_ids": blocking_task_ids,
+            }
+
+@app.post("/tasks", tags=["Tasks"], response_model=TaskPublic, status_code=status.HTTP_201_CREATED,)
+async def create_task(task_id: TaskCreate) -> dict:
+    """Create a new task in pending status and assign a server-generated ID."""
+    new_id = max((t["id"] for t in TASKS), default=0) + 1
+
+    # Convertimos el DTO de entrada a diccionario y añadimos los campos del servidor
+    new_task = {
+        **task_id.model_dump(),
+        "id": new_id,
+        "status": TaskStatus.PENDING,
+        "created_at": datetime.now(timezone.utc),
+        "attachments": [],
+        "_internal_audit": "CONFIDENTIAL_AUTO",
+    }
+    TASKS.append(new_task)
+    return new_task  # FastAPI filtra "_internal_audit" gracias a response_model=TaskPublic

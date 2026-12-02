@@ -1,0 +1,16 @@
+meta {
+  name: get_tasks_dependencies
+  type: http
+  seq: NaN
+}
+
+get {
+  url: {{base_url}}/tasks
+  body: none
+  auth: inherit
+}
+
+settings {
+  encodeUrl: true
+}
+​
