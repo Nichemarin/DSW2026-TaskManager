@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import uuid
 from pathlib import Path as FilePath
 
+from app.config import get_settings
 from app.schemas import (
     TaskCreate,
     TaskPriority,
@@ -15,15 +16,17 @@ from app.schemas import (
     AttachmentPublic,
 )
 
+settings = get_settings()
+
 # Constantes de almacenamiento (en el Subcapítulo 3.5 las llevaremos a .env con pydantic-settings)
-UPLOAD_DIR = FilePath("uploads/pdfs")
-UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB máximo
+# UPLOAD_DIR = FilePath("uploads/pdfs")
+# UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+# MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB máximo
 
 app = FastAPI(
-    title="TaskFlow RESTful API",
-    description="Project and sequential task workflow management API with dependencies and PDF attachments.",
-    version="1.0.0",
+    title=settings.app_name,
+    version=settings.api_version,
+    debug=settings.debug,
 )
 
 origins = ["http://localhost:5500"]
@@ -108,7 +111,16 @@ ProjectIdPath = Annotated[
     ),
 ]
 
-
+@app.get("/health", tags=["System"])
+async def health_check() -> dict:
+    """" Retrun service status and active enviroment configuration """
+    return {
+        "status" : "ok",
+        "app_name": settings.app_name,
+        "version": settings.api_version,
+        "enviroment" : settings.environment,
+        "max_upload_size_mb": settings.max_upload_size_mb
+    }
 @app.get("/tasks", tags=["Tasks"])
 async def get_tasks(
     # los valores de consulta opcionales se inicializan en None
@@ -351,10 +363,10 @@ async def upload_task_attachment(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Uploaded PDF file cannot be empty",
         )
-    if file_size > MAX_FILE_SIZE_BYTES:
+    if file_size > settings.max_upload_size_bytes:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"File exceeds the maximum allowed size of {MAX_FILE_SIZE_BYTES // (1024 * 1024)} MB",
+            detail=f"File exceeds the maximum allowed size of {settings.max_upload_size_bytes // (1024 * 1024)} MB",
         )
 
     # 3ª Barrera: Verificar Magic Bytes reales de un documento PDF (%PDF-)
@@ -366,7 +378,7 @@ async def upload_task_attachment(
 
     # 4ª Barrera: Renombrar con UUID4 para evitar Path Traversal y colisiones en disco
     stored_filename = f"task_{task_id}_{uuid.uuid4().hex}.pdf"
-    destination_path = UPLOAD_DIR / stored_filename
+    destination_path = settings.upload_dir / stored_filename
     destination_path.write_bytes(content)
 
     # Registrar los metadatos en la lista de adjuntos de la tarea

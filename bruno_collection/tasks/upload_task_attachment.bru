@@ -1,0 +1,19 @@
+meta {
+  name: upload_task_attachment
+  type: http
+  seq: NaN
+}
+
+post {
+  url: {{base_url}}/task/:task_id/attachments
+  body: none
+  auth: inherit
+}
+
+params:path {
+  task_id: 
+}
+
+settings {
+  encodeUrl: true
+}

@@ -1,0 +1,31 @@
+meta {
+  name: update_task_Error
+  type: http
+  seq: 8
+}
+
+patch {
+  url: {{base_url}}/tasks/:task_id
+  body: json
+  auth: none
+}
+
+params:path {
+  task_id: 2
+}
+
+body:json {
+  {
+    "status": "maracumango"
+  }
+  
+}
+
+assert {
+  res.status: eq 422
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
