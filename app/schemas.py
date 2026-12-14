@@ -145,3 +145,33 @@ class TaskPublic(TaskBase):
     status: TaskStatus
     created_at: datetime
     attachments: list[AttachmentPublic] = Field(default_factory=list)
+
+
+class ProjectBase(BaseModel):
+    """Shared properties and validation rules across projects."""
+
+    code: str = Field(
+        min_length=3,
+        max_length=10,
+        description="Concise and descriptive title of the project",
+        pattern=r"^[A-Z0-9\-]{3,10}$",
+        examples=["PRJ-2026"],
+    )
+
+    name: str = Field(min_length=5, max_length=100)
+
+    description: str | None = Field(default=None, max_length=500)
+
+
+class ProjectCreate(ProjectBase):
+    """Schema for creating a new project (POST)."""
+
+    pass
+
+
+class ProjectPublic(ProjectBase):
+    """Schema returned to the client (response_model). Never exposes internal fields."""
+
+    id: int
+
+    created_at: datetime

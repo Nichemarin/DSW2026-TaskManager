@@ -35,3 +35,5 @@ def get_settings() -> Settings:
     settings = Settings()
     settings.upload_dir.mkdir(parents=True, exist_ok=True)
     return settings
+
+database_url: str = Field(default="sqlite:///./taskflow.db")

@@ -1,19 +1,24 @@
 meta {
   name: upload_task_attachment
   type: http
-  seq: NaN
+  seq: 1
 }
 
 post {
   url: {{base_url}}/task/:task_id/attachments
-  body: none
+  body: multipartForm
   auth: inherit
 }
 
 params:path {
-  task_id: 
+  task_id: 1
+}
+
+body:multipart-form {
+  file: pdfs/yoqc.pdf
 }
 
 settings {
   encodeUrl: true
+  timeout: 0
 }
