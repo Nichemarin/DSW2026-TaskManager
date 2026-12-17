@@ -1,14 +1,15 @@
 import uuid
-from datetime import UTC, datetime
 from pathlib import Path as FilePath
 from typing import Annotated
 
-from fastapi import APIRouter, File, HTTPException, Path, UploadFile, status
+from fastapi import APIRouter, File, HTTPException, UploadFile, status
+from sqlmodel import select
 
-from app.annotates import AttachmentIdPath, TaskIdPath
+from app.annotates import AttachmentIdPath
 from app.config import get_settings
+from app.database import SessionDep
 from app.dependencies import TaskDep
-from app.mock_db import TASKS
+from app.models import Attachment
 from app.schemas import AttachmentPublic
 
 router = APIRouter(
@@ -20,6 +21,15 @@ router = APIRouter(
 settings = get_settings()
 
 
+@router.get("/{task_id}/attachments", response_model=list[AttachmentPublic])
+async def get_task_attachments(
+    task: TaskDep, session: SessionDep
+) -> list[Attachment]:
+    """List PDF metadata attached to an existing task."""
+    stmt = select(Attachment).where(Attachment.task_id == task.id)
+    return list(session.exec(stmt).all())
+
+
 @router.post(
     "/{task_id}/attachments",
     response_model=AttachmentPublic,
@@ -27,14 +37,13 @@ settings = get_settings()
 )
 async def upload_task_attachment(
     task: TaskDep,
+    session: SessionDep,
     file: Annotated[
         UploadFile,
         File(description="PDF document (technical spec or evidence, max 5 MB)"),
     ],
-) -> dict:
+) -> Attachment:
     """Validate and attach a PDF document to an existing task."""
-    target_task = task
-
     safe_original_name = FilePath(file.filename or "document.pdf").name
     if (
         file.content_type != "application/pdf"
@@ -64,35 +73,26 @@ async def upload_task_attachment(
             detail="Invalid PDF file signature (corrupted or spoofed file)",
         )
 
-    stored_filename = f"task_{task["id"]}_{uuid.uuid4().hex}.pdf"
+    stored_filename = f"task_{task.id}_{uuid.uuid4().hex}.pdf"
     (settings.upload_dir / stored_filename).write_bytes(content)
 
-    attachment_id = (
-        max(
-            (attachment["id"] for attachment in target_task["attachments"]),
-            default=0,
-        )
-        + 1
+    attachment = Attachment(
+        task_id=task.id,
+        original_filename=safe_original_name,
+        stored_filename=stored_filename,
+        content_type=file.content_type,
+        file_size_bytes=file_size,
     )
-    attachment_record = {
-        "id": attachment_id,
-        "task_id": task["id"],
-        "original_filename": safe_original_name,
-        "stored_filename": stored_filename,
-        "content_type": file.content_type,
-        "file_size_bytes": file_size,
-        "uploaded_at": datetime.now(UTC),
-    }
-    target_task["attachments"].append(attachment_record)
-    return attachment_record
+    session.add(attachment)
+    try:
+        session.commit()
+    except Exception:
+        session.rollback()
+        (settings.upload_dir / stored_filename).unlink(missing_ok=True)
+        raise
 
-
-@router.get("/{task_id}/attachments", response_model=list[AttachmentPublic])
-async def get_task_attachments(task: TaskDep) -> list[dict]:
-    """List PDF metadata attached to an existing task."""
-    target_task = task
-
-    return target_task["attachments"]
+    session.refresh(attachment)
+    return attachment
 
 
 @router.delete(
@@ -101,24 +101,17 @@ async def get_task_attachments(task: TaskDep) -> list[dict]:
 )
 async def delete_task_attachment(
     task: TaskDep,
+    session: SessionDep,
     attachment_id: AttachmentIdPath,
 ) -> None:
     """Remove attachment metadata and its stored PDF file."""
-    target_task = task
-
-    attachment_index = next(
-        (
-            index
-            for index, attachment in enumerate(target_task["attachments"])
-            if attachment["id"] == attachment_id
-        ),
-        None,
-    )
-    if attachment_index is None:
+    attachment = session.get(Attachment, attachment_id)
+    if attachment is None or attachment.task_id != task.id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Attachment {attachment_id} not found in task {task["id"]}",
+            detail=f"Attachment {attachment_id} not found in task {task.id}",
         )
 
-    attachment = target_task["attachments"].pop(attachment_index)
-    (settings.upload_dir / attachment["stored_filename"]).unlink(missing_ok=True)
+    session.delete(attachment)
+    session.commit()
+    (settings.upload_dir / attachment.stored_filename).unlink(missing_ok=True)

@@ -1,11 +1,9 @@
-from datetime import UTC, datetime
-from typing import Annotated
+from fastapi import APIRouter, HTTPException, status
+from sqlmodel import select
 
-from fastapi import APIRouter, HTTPException, Path, status
-
-from app.annotates import ProjectIdPath
+from app.database import SessionDep
 from app.dependencies import ProjectDep
-from app.mock_db import PROJECTS, TASKS
+from app.models import Project, Task
 from app.schemas import ProjectCreate, ProjectPublic, TaskPublic
 
 router = APIRouter(
@@ -16,9 +14,24 @@ router = APIRouter(
 
 
 @router.get("", response_model=list[ProjectPublic])
-async def get_projects() -> list[dict]:
+async def get_projects(session: SessionDep) -> list[Project]:
     """Retrieve all registered projects."""
-    return PROJECTS
+    stmt = select(Project)
+    return list(session.exec(stmt).all())
+
+
+@router.get("/{project_id}/tasks", response_model=list[TaskPublic])
+async def get_tasks_by_project(
+    project: ProjectDep, session: SessionDep
+) -> list[Task]:
+    """Retrieve tasks belonging to a specific project."""
+    stmt = select(Task).where(Task.project_id == project.id)
+    return list(session.exec(stmt).all())
+
+
+@router.get("/{project_id}", response_model=ProjectPublic)
+async def get_project_by_id(project: ProjectDep) -> Project:
+    return project
 
 
 @router.post(
@@ -26,32 +39,19 @@ async def get_projects() -> list[dict]:
     response_model=ProjectPublic,
     status_code=status.HTTP_201_CREATED,
 )
-async def create_project(project_in: ProjectCreate) -> dict:
+async def create_project(project_in: ProjectCreate, session: SessionDep) -> Project:
     """Create a new project and assign a server-generated ID."""
-    if any(p["code"] == project_in.code for p in PROJECTS):
+    existing = session.exec(
+        select(Project).where(Project.code == project_in.code)
+    ).first()
+    if existing:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Project code already exists",
         )
 
-    new_id = max((p["id"] for p in PROJECTS), default=0) + 1
-
-    # Convertimos el DTO de entrada a diccionario y añadimos los campos del servidor
-    new_project = {
-        **project_in.model_dump(),
-        "id": new_id,
-        "created_at": datetime.now(UTC),
-        "is_active": True,
-    }
-    PROJECTS.append(new_project)
+    new_project = Project.model_validate(project_in)
+    session.add(new_project)
+    session.commit()
+    session.refresh(new_project)
     return new_project
-
-
-@router.get("/{project_id}/tasks", response_model=list[TaskPublic])
-async def get_tasks_by_project(project: ProjectDep) -> list[dict]:
-    """Retrieve tasks belonging to a specific project."""
-    return [task for task in TASKS if task["project_id"] == project["id"]]
-
-@router.get("/projects/{project_id}", response_model=ProjectPublic)
-async def get_project_by_id(project: ProjectDep):
-    return project

@@ -1,6 +1,6 @@
 from typing import Annotated
-from fastapi import Path
 
+from fastapi import Path
 
 TaskIdPath = Annotated[
     int,

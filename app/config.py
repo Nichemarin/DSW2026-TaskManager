@@ -1,5 +1,6 @@
 from functools import lru_cache
 from pathlib import Path as FilePath
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -11,6 +12,7 @@ class Settings(BaseSettings):
     api_version: str = Field(default="1.0.0")
     environment: str = Field(default="development")
     debug: bool = Field(default=False)
+    database_url: str = Field(default="sqlite:///./taskflow.db")
 
     # Parámetros de subida de documentos PDF validados automáticamente
     upload_dir: FilePath = Field(default=FilePath("uploads/pdfs"))
@@ -35,5 +37,3 @@ def get_settings() -> Settings:
     settings = Settings()
     settings.upload_dir.mkdir(parents=True, exist_ok=True)
     return settings
-
-database_url: str = Field(default="sqlite:///./taskflow.db")

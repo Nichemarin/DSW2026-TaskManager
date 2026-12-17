@@ -1,15 +1,28 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
+from app.database import create_db_and_tables, engine
 from app.routers import attachments, projects, tasks
 
 settings = get_settings()
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    # --- FASE DE ARRANQUE (Startup) ---
+    create_db_and_tables()
+    yield
+    # --- FASE DE CIERRE (Shutdown): liberar el pool de conexiones ---
+    engine.dispose()
 
 app = FastAPI(
     title=settings.app_name,
     version=settings.api_version,
     debug=settings.debug,
+    lifespan=lifespan,
 )
 
 app.include_router(projects.router)
